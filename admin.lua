@@ -1070,15 +1070,14 @@ local function updateWallWalk(dt)
 		normal
 	)
 end
---// INVISIBLE WATER SWIMMING SYSTEM
+
+--// NIGHTFALL AIR SWIMMING
 
 local swimming = false
 local swimConnection
 
-local swimAttachment
-local swimForce
-
-local swimSpeed = 30
+local swimSpeed = 24
+local swimVerticalSpeed = 18
 local swimOriginalAutoRotate
 
 local function stopSwim()
@@ -1089,70 +1088,42 @@ local function stopSwim()
 		swimConnection = nil
 	end
 
-	if swimForce then
-		swimForce:Destroy()
-		swimForce = nil
-	end
-
-	if swimAttachment then
-		swimAttachment:Destroy()
-		swimAttachment = nil
-	end
-
 	local character = Player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
 
 	if humanoid then
 		humanoid.AutoRotate = swimOriginalAutoRotate
-		humanoid:ChangeState(Enum.HumanoidStateType.Running)
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
 	end
 end
 
 local function startSwim()
-	if swimming then
-		return
-	end
+	if swimming then return end
 
 	local character = Player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 
-	if not humanoid or not root then
-		return
-	end
+	if not humanoid or not root then return end
 
 	swimming = true
 	swimOriginalAutoRotate = humanoid.AutoRotate
 	humanoid.AutoRotate = false
 
-	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-
-	swimAttachment = Instance.new("Attachment")
-	swimAttachment.Name = "NightfallSwimAttachment"
-	swimAttachment.Parent = root
-
-	swimForce = Instance.new("VectorForce")
-	swimForce.Name = "NightfallSwimForce"
-	swimForce.Attachment0 = swimAttachment
-	swimForce.RelativeTo = Enum.ActuatorRelativeTo.World
-	swimForce.ApplyAtCenterOfMass = true
-	swimForce.Parent = root
+	humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
 
 	swimConnection = RunService.Heartbeat:Connect(function()
-		if not swimming or not root.Parent then
+		if not swimming or not character.Parent then
+			stopSwim()
 			return
 		end
 
-		-- Cancel gravity to simulate invisible water.
-		swimForce.Force = Vector3.new(
-			0,
-			workspace.Gravity * root.AssemblyMass,
-			0
-		)
-
-		-- Camera-relative swimming.
 		local cameraCF = Camera.CFrame
-
 		local forward = cameraCF.LookVector
 		local right = cameraCF.RightVector
 
@@ -1174,24 +1145,30 @@ local function startSwim()
 			movement -= right
 		end
 
+		if movement.Magnitude > 0 then
+			movement = movement.Unit * swimSpeed
+		end
+
+		local vertical = 0
+
 		if UIS:IsKeyDown(Enum.KeyCode.Space) then
-			movement += Vector3.yAxis
+			vertical += swimVerticalSpeed
 		end
 
 		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
-			movement -= Vector3.yAxis
+			vertical -= swimVerticalSpeed
 		end
 
-		if movement.Magnitude > 0 then
-			movement = movement.Unit
-		end
+		root.AssemblyLinearVelocity = Vector3.new(
+			movement.X,
+			vertical,
+			movement.Z
+		)
 
-		root.AssemblyLinearVelocity = movement * swimSpeed
+		humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
 	end)
 end
-wallWalkConnection = RunService.RenderStepped:Connect(function(dt)
-	updateWallWalk(dt)
-end)
+
 
 --// CHARACTER CLEANUP
 Player.CharacterAdded:Connect(function()
@@ -1200,6 +1177,7 @@ Player.CharacterAdded:Connect(function()
 	stopNoclip()
 	stopSpin()
 	stopWallWalk()
+	stopSwim()
 end)
 print("[NIGHTFALL] Character systems loaded.")
 --[[
