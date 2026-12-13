@@ -100,7 +100,17 @@ local Commands = {
 		Name = ";unwallwalk",
 		Description = "Disable wall walking",
 		Category = "MOVEMENT"
-	}
+	},
+	{
+		Name = ";swim",
+		Description = "Swim through the air",
+		Category = "MOVEMENT"
+	},
+	{
+		Name = ";unswim",
+		Description = "Disable air swimming",
+		Category = "MOVEMENT"
+	},
 }
 --// HELPERS
 local function tween(object, properties, duration, style)
@@ -1060,7 +1070,125 @@ local function updateWallWalk(dt)
 		normal
 	)
 end
+--// INVISIBLE WATER SWIMMING SYSTEM
 
+local swimming = false
+local swimConnection
+
+local swimAttachment
+local swimForce
+
+local swimSpeed = 30
+local swimOriginalAutoRotate
+
+local function stopSwim()
+	swimming = false
+
+	if swimConnection then
+		swimConnection:Disconnect()
+		swimConnection = nil
+	end
+
+	if swimForce then
+		swimForce:Destroy()
+		swimForce = nil
+	end
+
+	if swimAttachment then
+		swimAttachment:Destroy()
+		swimAttachment = nil
+	end
+
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	if humanoid then
+		humanoid.AutoRotate = swimOriginalAutoRotate
+		humanoid:ChangeState(Enum.HumanoidStateType.Running)
+	end
+end
+
+local function startSwim()
+	if swimming then
+		return
+	end
+
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+
+	if not humanoid or not root then
+		return
+	end
+
+	swimming = true
+	swimOriginalAutoRotate = humanoid.AutoRotate
+	humanoid.AutoRotate = false
+
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+	swimAttachment = Instance.new("Attachment")
+	swimAttachment.Name = "NightfallSwimAttachment"
+	swimAttachment.Parent = root
+
+	swimForce = Instance.new("VectorForce")
+	swimForce.Name = "NightfallSwimForce"
+	swimForce.Attachment0 = swimAttachment
+	swimForce.RelativeTo = Enum.ActuatorRelativeTo.World
+	swimForce.ApplyAtCenterOfMass = true
+	swimForce.Parent = root
+
+	swimConnection = RunService.Heartbeat:Connect(function()
+		if not swimming or not root.Parent then
+			return
+		end
+
+		-- Cancel gravity to simulate invisible water.
+		swimForce.Force = Vector3.new(
+			0,
+			workspace.Gravity * root.AssemblyMass,
+			0
+		)
+
+		-- Camera-relative swimming.
+		local cameraCF = Camera.CFrame
+
+		local forward = cameraCF.LookVector
+		local right = cameraCF.RightVector
+
+		local movement = Vector3.zero
+
+		if UIS:IsKeyDown(Enum.KeyCode.W) then
+			movement += forward
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.S) then
+			movement -= forward
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.D) then
+			movement += right
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.A) then
+			movement -= right
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.Space) then
+			movement += Vector3.yAxis
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+			movement -= Vector3.yAxis
+		end
+
+		if movement.Magnitude > 0 then
+			movement = movement.Unit
+		end
+
+		root.AssemblyLinearVelocity = movement * swimSpeed
+	end)
+end
 wallWalkConnection = RunService.RenderStepped:Connect(function(dt)
 	updateWallWalk(dt)
 end)
@@ -1117,7 +1245,7 @@ local function executeCommand(raw)
 		for _, cmd in ipairs(Commands) do
 			print(cmd.Name .. " | " .. cmd.Description)
 		end
-		setStatus("16 COMMANDS", Config.Success)
+		setStatus("18 COMMANDS", Config.Success)
 	elseif command == ";speed" then
 		local amount = tonumber(args[2])
 		if amount and amount >= 0 then
@@ -1190,6 +1318,13 @@ local function executeCommand(raw)
 	elseif command == ";unwallwalk" then
 		stopWallWalk()
 		setStatus("WALL WALK DISABLED", Config.Success)
+	elseif command == ";swim" then
+		startSwim()
+		setStatus("SWIMMING ENABLED", Config.Success)
+
+	elseif command == ";unswim" then
+		stopSwim()
+		setStatus("SWIMMING DISABLED", Config.Success)
 	else
 		setStatus("UNKNOWN CMD", Config.Error)
 	end
@@ -1278,7 +1413,7 @@ end)
 print("--------------------------------")
 print("       NIGHTFALL ADMIN")
 print("--------------------------------")
-print("16 commands registered.")
+print("18 commands registered.")
 print(";fly")
 print(";unfly")
 print(";fps")
@@ -1295,4 +1430,6 @@ print(";spin [number]")
 print(";unspin")
 print(";wallwalk")
 print(";unwallwalk")
+print(";swim")
+print(";unswim")
 print("--------------------------------")
