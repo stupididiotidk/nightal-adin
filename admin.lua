@@ -102,12 +102,12 @@ local Commands = {
 		Category = "MOVEMENT"
 	},
 	{
-		Name = ";swim",
+		Name = ";ragdoll",
 		Description = "Swim through the air",
 		Category = "MOVEMENT"
 	},
 	{
-		Name = ";unswim",
+		Name = ";unragdoll",
 		Description = "Disable air swimming",
 		Category = "MOVEMENT"
 	},
@@ -1071,103 +1071,92 @@ local function updateWallWalk(dt)
 	)
 end
 
---// NIGHTFALL AIR SWIMMING
 
-local swimming = false
-local swimConnection
+--// NIGHTFALL RAGDOLL SYSTEM
 
-local swimSpeed = 24
-local swimVerticalSpeed = 18
-local swimOriginalAutoRotate
+local ragdolled = false
+local ragdollMotors = {}
+local ragdollConstraints = {}
+local ragdollAttachments = {}
 
-local function stopSwim()
-	swimming = false
-
-	if swimConnection then
-		swimConnection:Disconnect()
-		swimConnection = nil
-	end
+local function ragdollCharacter()
+	if ragdolled then return end
 
 	local character = Player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
 
-	if humanoid then
-		humanoid.AutoRotate = swimOriginalAutoRotate
-		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-	end
+	if not character or not humanoid then return end
 
-	if root then
-		root.AssemblyLinearVelocity = Vector3.zero
-	end
-end
+	ragdolled = true
 
-local function startSwim()
-	if swimming then return end
-
-	local character = Player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-
-	if not humanoid or not root then return end
-
-	swimming = true
-	swimOriginalAutoRotate = humanoid.AutoRotate
+	humanoid.BreakJointsOnDeath = false
+	humanoid.RequiresNeck = false
 	humanoid.AutoRotate = false
 
-	humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
+	for _, motor in ipairs(character:GetDescendants()) do
+		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 then
+			local attachment0 = Instance.new("Attachment")
+			attachment0.CFrame = motor.C0
+			attachment0.Parent = motor.Part0
 
-	swimConnection = RunService.Heartbeat:Connect(function()
-		if not swimming or not character.Parent then
-			stopSwim()
-			return
+			local attachment1 = Instance.new("Attachment")
+			attachment1.CFrame = motor.C1
+			attachment1.Parent = motor.Part1
+
+			local socket = Instance.new("BallSocketConstraint")
+			socket.Attachment0 = attachment0
+			socket.Attachment1 = attachment1
+			socket.LimitsEnabled = true
+			socket.UpperAngle = 45
+			socket.TwistLimitsEnabled = true
+			socket.TwistLowerAngle = -45
+			socket.TwistUpperAngle = 45
+			socket.Parent = motor.Parent
+
+			table.insert(ragdollMotors, motor)
+			table.insert(ragdollConstraints, socket)
+			table.insert(ragdollAttachments, attachment0)
+			table.insert(ragdollAttachments, attachment1)
+
+			motor.Enabled = false
 		end
+	end
 
-		local cameraCF = Camera.CFrame
-		local forward = cameraCF.LookVector
-		local right = cameraCF.RightVector
-
-		local movement = Vector3.zero
-
-		if UIS:IsKeyDown(Enum.KeyCode.W) then
-			movement += forward
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.S) then
-			movement -= forward
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.D) then
-			movement += right
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.A) then
-			movement -= right
-		end
-
-		if movement.Magnitude > 0 then
-			movement = movement.Unit * swimSpeed
-		end
-
-		local vertical = 0
-
-		if UIS:IsKeyDown(Enum.KeyCode.Space) then
-			vertical += swimVerticalSpeed
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
-			vertical -= swimVerticalSpeed
-		end
-
-		root.AssemblyLinearVelocity = Vector3.new(
-			movement.X,
-			vertical,
-			movement.Z
-		)
-
-		humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
-	end)
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 end
+
+local function unragdollCharacter()
+	if not ragdolled then return end
+
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	for _, motor in ipairs(ragdollMotors) do
+		if motor.Parent then
+			motor.Enabled = true
+		end
+	end
+
+	for _, constraint in ipairs(ragdollConstraints) do
+		constraint:Destroy()
+	end
+
+	for _, attachment in ipairs(ragdollAttachments) do
+		attachment:Destroy()
+	end
+
+	table.clear(ragdollMotors)
+	table.clear(ragdollConstraints)
+	table.clear(ragdollAttachments)
+
+	ragdolled = false
+
+	if humanoid then
+		humanoid.AutoRotate = true
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
 
 
 --// CHARACTER CLEANUP
@@ -1177,7 +1166,7 @@ Player.CharacterAdded:Connect(function()
 	stopNoclip()
 	stopSpin()
 	stopWallWalk()
-	stopSwim()
+	unragdollCharacter()
 end)
 print("[NIGHTFALL] Character systems loaded.")
 --[[
@@ -1235,7 +1224,7 @@ local function executeCommand(raw)
 		else
 			setStatus("USAGE: ;speed 50", Config.Error)
 		end
-	elseif command == ";unspeed" then
+	elseif command == ";unspeed" then	
 		if resetSpeed() then
 			setStatus("SPEED RESET", Config.Success)
 		else
@@ -1296,13 +1285,13 @@ local function executeCommand(raw)
 	elseif command == ";unwallwalk" then
 		stopWallWalk()
 		setStatus("WALL WALK DISABLED", Config.Success)
-	elseif command == ";swim" then
-		startSwim()
-		setStatus("SWIMMING ENABLED", Config.Success)
+	elseif command == ";ragdoll" then
+		ragdollCharacter()
+		setStatus("RAGDOLL ENABLED", Config.Success)
 
-	elseif command == ";unswim" then
-		stopSwim()
-		setStatus("SWIMMING DISABLED", Config.Success)
+	elseif command == ";unragdoll" then
+		unragdollCharacter()
+		setStatus("RAGDOLL DISABLED", Config.Success)
 	else
 		setStatus("UNKNOWN CMD", Config.Error)
 	end
@@ -1408,6 +1397,6 @@ print(";spin [number]")
 print(";unspin")
 print(";wallwalk")
 print(";unwallwalk")
-print(";swim")
-print(";unswim")
+print(";ragdoll")
+print(";unragdoll")
 print("--------------------------------")
