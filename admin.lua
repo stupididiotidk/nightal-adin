@@ -111,6 +111,16 @@ local Commands = {
 		Description = "Disable air swimming",
 		Category = "MOVEMENT"
 	},
+	{
+		Name = ";gravity",
+		Description = "Change world gravity",
+		Category = "MOVEMENT"
+	},
+	{
+		Name = ";ungravity",
+		Description = "Reset gravity to default",
+		Category = "MOVEMENT"
+	},
 }
 --// HELPERS
 local function tween(object, properties, duration, style)
@@ -1156,7 +1166,24 @@ local function unragdollCharacter()
 		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 	end
 end
+--// GRAVITY SYSTEM
 
+local defaultGravity = workspace.Gravity
+
+local function setGravity(value)
+	value = tonumber(value)
+
+	if not value then
+		return false
+	end
+
+	workspace.Gravity = math.clamp(value, 0, 100000)
+	return true
+end
+
+local function resetGravity()
+	workspace.Gravity = defaultGravity
+end
 
 
 --// CHARACTER CLEANUP
@@ -1212,7 +1239,7 @@ local function executeCommand(raw)
 		for _, cmd in ipairs(Commands) do
 			print(cmd.Name .. " | " .. cmd.Description)
 		end
-		setStatus("18 COMMANDS", Config.Success)
+		setStatus("20 COMMANDS", Config.Success)
 	elseif command == ";speed" then
 		local amount = tonumber(args[2])
 		if amount and amount >= 0 then
@@ -1292,6 +1319,18 @@ local function executeCommand(raw)
 	elseif command == ";unragdoll" then
 		unragdollCharacter()
 		setStatus("RAGDOLL DISABLED", Config.Success)
+	elseif command == ";gravity" then
+		local amount = tonumber(args[2])
+
+		if setGravity(amount) then
+			setStatus("GRAVITY: " .. amount, Config.Success)
+		else
+			setStatus("USAGE: ;gravity [number]", Config.Error)
+		end
+
+	elseif command == ";ungravity" then
+		resetGravity()
+		setStatus("GRAVITY RESET", Config.Success)
 	else
 		setStatus("UNKNOWN CMD", Config.Error)
 	end
@@ -1380,7 +1419,7 @@ end)
 print("--------------------------------")
 print("       NIGHTFALL ADMIN")
 print("--------------------------------")
-print("18 commands registered.")
+print("20 commands registered.")
 print(";fly")
 print(";unfly")
 print(";fps")
@@ -1399,4 +1438,6 @@ print(";wallwalk")
 print(";unwallwalk")
 print(";ragdoll")
 print(";unragdoll")
+print(";gravity [number]")
+print(";ungravity")
 print("--------------------------------")
