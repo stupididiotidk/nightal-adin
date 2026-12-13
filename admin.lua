@@ -1025,14 +1025,7 @@ local function updateWallWalk(dt)
 
 	forward = forward.Unit
 
-	local right = Camera.CFrame.RightVector
-	right = right - normal * right:Dot(normal)
-
-	if right.Magnitude < 0.05 then
-		right = forward:Cross(normal)
-	end
-
-	right = right.Unit
+	local right = forward:Cross(normal).Unit
 
 	local movement = Vector3.zero
 
@@ -1050,10 +1043,6 @@ local function updateWallWalk(dt)
 
 	if UIS:IsKeyDown(Enum.KeyCode.A) then
 		movement -= right
-	end
-
-	if movement.Magnitude > 0 then
-		movement = movement.Unit
 	end
 
 	if movement.Magnitude > 0 then
