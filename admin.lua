@@ -824,7 +824,8 @@ local function toggleSpin(speed)
 
 	return true
 end
---// WALL WALK SYSTEM
+
+--// WALL WALK GRAVITY SYSTEM
 
 local wallWalkEnabled = false
 local wallWalkActive = false
@@ -834,7 +835,9 @@ local wallAttachment
 local wallAlign
 local wallForce
 
+local wallWalkNormal = Vector3.yAxis
 local wallWalkOriginalAutoRotate
+local wallWalkNoSurfaceTime = 0
 
 local function deactivateWallWalk()
 	if not wallWalkActive then
@@ -845,7 +848,6 @@ local function deactivateWallWalk()
 
 	local character = Player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
 
 	if wallAlign then
 		wallAlign:Destroy()
@@ -864,33 +866,66 @@ local function deactivateWallWalk()
 
 	if humanoid then
 		humanoid.AutoRotate = wallWalkOriginalAutoRotate
-	end
-
-	if root then
-		local look = Vector3.new(
-			root.CFrame.LookVector.X,
-			0,
-			root.CFrame.LookVector.Z
-		)
-
-		if look.Magnitude > 0.01 then
-			root.CFrame = CFrame.lookAt(
-				root.Position,
-				root.Position + look.Unit
-			)
-		end
+		humanoid:ChangeState(Enum.HumanoidStateType.Running)
 	end
 end
 
 local function stopWallWalk()
 	wallWalkEnabled = false
 
+	deactivateWallWalk()
+
 	if wallWalkConnection then
 		wallWalkConnection:Disconnect()
 		wallWalkConnection = nil
 	end
 
-	deactivateWallWalk()
+	wallWalkNormal = Vector3.yAxis
+end
+
+local function toggleWallWalkMode()
+	if not wallWalkEnabled then
+		return
+	end
+
+	if wallWalkActive then
+		deactivateWallWalk()
+		return
+	end
+
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+
+	if not humanoid or not root then
+		return
+	end
+
+	wallWalkActive = true
+	wallWalkNoSurfaceTime = 0
+	wallWalkNormal = Vector3.yAxis
+
+	wallWalkOriginalAutoRotate = humanoid.AutoRotate
+	humanoid.AutoRotate = false
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+	wallAttachment = Instance.new("Attachment")
+	wallAttachment.Name = "NightfallWallAttachment"
+	wallAttachment.Parent = root
+
+	wallAlign = Instance.new("AlignOrientation")
+	wallAlign.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	wallAlign.Attachment0 = wallAttachment
+	wallAlign.Responsiveness = 50
+	wallAlign.MaxTorque = 1000000000
+	wallAlign.RigidityEnabled = false
+	wallAlign.Parent = root
+
+	wallForce = Instance.new("VectorForce")
+	wallForce.Attachment0 = wallAttachment
+	wallForce.RelativeTo = Enum.ActuatorRelativeTo.World
+	wallForce.ApplyAtCenterOfMass = true
+	wallForce.Parent = root
 end
 
 local function toggleWallWalk()
@@ -900,143 +935,136 @@ local function toggleWallWalk()
 	end
 
 	wallWalkEnabled = true
-
-	wallWalkConnection = RunService.RenderStepped:Connect(function()
-		local character = Player.Character
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-
-		if not character or not humanoid or not root then
-			deactivateWallWalk()
-			return
-		end
-
-		if Input:IsFocused() or not UIS:IsKeyDown(Enum.KeyCode.Space) then
-			deactivateWallWalk()
-			return
-		end
-
-		-- Find a nearby vertical wall.
-
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = {character}
-		params.IgnoreWater = true
-
-		local directions = {
-			Vector3.xAxis,
-			-Vector3.xAxis,
-			Vector3.zAxis,
-			-Vector3.zAxis,
-			(Vector3.xAxis + Vector3.zAxis).Unit,
-			(Vector3.xAxis - Vector3.zAxis).Unit,
-			(-Vector3.xAxis + Vector3.zAxis).Unit,
-			(-Vector3.xAxis - Vector3.zAxis).Unit
-		}
-
-		local wallResult = nil
-		local shortestDistance = math.huge
-
-		for _, direction in ipairs(directions) do
-			local result = workspace:Raycast(
-				root.Position,
-				direction * 3.5,
-				params
-			)
-
-			if result
-				and math.abs(result.Normal.Y) < 0.3
-				and result.Distance < shortestDistance then
-
-				wallResult = result
-				shortestDistance = result.Distance
-			end
-		end
-
-		if not wallResult then
-			deactivateWallWalk()
-			return
-		end
-
-		local normal = wallResult.Normal
-
-		-- Create wall-walking physics.
-
-		if not wallWalkActive then
-			wallWalkActive = true
-
-			wallWalkOriginalAutoRotate = humanoid.AutoRotate
-			humanoid.AutoRotate = false
-
-			wallAttachment = Instance.new("Attachment")
-			wallAttachment.Name = "WallWalkAttachment"
-			wallAttachment.Parent = root
-
-			wallAlign = Instance.new("AlignOrientation")
-			wallAlign.Mode = Enum.OrientationAlignmentMode.OneAttachment
-			wallAlign.Attachment0 = wallAttachment
-			wallAlign.Responsiveness = 40
-			wallAlign.MaxTorque = 100000000
-			wallAlign.Parent = root
-
-			wallForce = Instance.new("VectorForce")
-			wallForce.Attachment0 = wallAttachment
-			wallForce.RelativeTo = Enum.ActuatorRelativeTo.World
-			wallForce.ApplyAtCenterOfMass = true
-			wallForce.Parent = root
-		end
-
-		-- Keep the character attached to the wall.
-
-		wallForce.Force =
-			Vector3.new(0, workspace.Gravity * root.AssemblyMass, 0)
-		- normal * (workspace.Gravity * root.AssemblyMass * 1.25)
-
-		-- Movement directions along the wall.
-
-		local wallUp = Vector3.yAxis
-		local wallRight = wallUp:Cross(normal).Unit
-
-		local movement = Vector3.zero
-
-		if UIS:IsKeyDown(Enum.KeyCode.W) then
-			movement += wallUp
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.S) then
-			movement -= wallUp
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.D) then
-			movement += wallRight
-		end
-
-		if UIS:IsKeyDown(Enum.KeyCode.A) then
-			movement -= wallRight
-		end
-
-		if movement.Magnitude > 0 then
-			movement = movement.Unit
-		end
-
-		root.AssemblyLinearVelocity =
-			movement * humanoid.WalkSpeed
-
-		-- Rotate the character so its feet face the wall.
-
-		local facing = movement.Magnitude > 0
-			and movement
-			or wallUp
-
-		wallAlign.CFrame = CFrame.lookAt(
-			Vector3.zero,
-			facing,
-			normal
-		)
-	end)
-
 	return true
 end
+
+local function updateWallWalk(dt)
+	if not wallWalkActive then
+		return
+	end
+
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+
+	if not humanoid or not root then
+		deactivateWallWalk()
+		return
+	end
+
+	-- Find the nearest walkable surface.
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {character}
+	params.IgnoreWater = true
+
+	local directions = {
+		-wallWalkNormal,
+		Vector3.new(0, -1, 0),
+		Vector3.new(0, 1, 0),
+		Vector3.new(1, 0, 0),
+		Vector3.new(-1, 0, 0),
+		Vector3.new(0, 0, 1),
+		Vector3.new(0, 0, -1),
+	}
+
+	local closestResult
+	local closestDistance = math.huge
+
+	for _, direction in ipairs(directions) do
+		local result = workspace:Raycast(
+			root.Position,
+			direction.Unit * 4.5,
+			params
+		)
+
+		if result and result.Distance < closestDistance then
+			closestResult = result
+			closestDistance = result.Distance
+		end
+	end
+
+	if closestResult then
+		wallWalkNormal = closestResult.Normal
+		wallWalkNoSurfaceTime = 0
+	else
+		wallWalkNoSurfaceTime += dt
+
+		if wallWalkNoSurfaceTime > 0.3 then
+			deactivateWallWalk()
+			return
+		end
+	end
+
+	local normal = wallWalkNormal
+
+	-- Cancel normal gravity and pull toward the surface.
+
+	local mass = root.AssemblyMass
+
+	wallForce.Force =
+		Vector3.new(0, workspace.Gravity * mass, 0)
+	- normal * (workspace.Gravity * mass * 1.5)
+
+	-- Camera-relative movement along the surface.
+
+	local cameraForward = Camera.CFrame.LookVector
+
+	local forward = cameraForward
+	- normal * cameraForward:Dot(normal)
+
+	if forward.Magnitude < 0.05 then
+		forward = root.CFrame.LookVector
+		- normal * root.CFrame.LookVector:Dot(normal)
+	end
+
+	if forward.Magnitude < 0.05 then
+		forward = normal:Cross(Vector3.xAxis)
+	end
+
+	forward = forward.Unit
+
+	local right = forward:Cross(normal).Unit
+
+	local movement = Vector3.zero
+
+	if UIS:IsKeyDown(Enum.KeyCode.W) then
+		movement += forward
+	end
+
+	if UIS:IsKeyDown(Enum.KeyCode.S) then
+		movement -= forward
+	end
+
+	if UIS:IsKeyDown(Enum.KeyCode.D) then
+		movement += right
+	end
+
+	if UIS:IsKeyDown(Enum.KeyCode.A) then
+		movement -= right
+	end
+
+	if movement.Magnitude > 0 then
+		movement = movement.Unit
+	end
+
+	root.AssemblyLinearVelocity =
+		movement * humanoid.WalkSpeed
+
+	-- Rotate the character to match the surface.
+
+	wallAlign.CFrame = CFrame.lookAt(
+		Vector3.zero,
+		forward,
+		normal
+	)
+end
+
+wallWalkConnection = RunService.RenderStepped:Connect(function(dt)
+	updateWallWalk(dt)
+end)
+
 --// CHARACTER CLEANUP
 Player.CharacterAdded:Connect(function()
 	stopFly()
@@ -1152,18 +1180,15 @@ local function executeCommand(raw)
 		stopSpin()
 		setStatus("SPIN STOPPED", Config.Success)
 	elseif command == ";wallwalk" then
-
 		local enabled = toggleWallWalk()
 
 		setStatus(
-			enabled and "WALL WALK READY" or "WALL WALK OFF",
+			enabled and "WALL WALK READY - PRESS N" or "WALL WALK OFF",
 			Config.Success
 		)
 
 	elseif command == ";unwallwalk" then
-
 		stopWallWalk()
-
 		setStatus("WALL WALK DISABLED", Config.Success)
 	else
 		setStatus("UNKNOWN CMD", Config.Error)
@@ -1195,11 +1220,17 @@ end)
 UIS.InputBegan:Connect(function(key, processed)
 	-- Open command bar with semicolon
 	if not Input:IsFocused() then
+
+		if key.KeyCode == Enum.KeyCode.N and not processed then
+			toggleWallWalkMode()
+		end
+
 		if key.KeyCode == Enum.KeyCode.Semicolon and not processed then
 			Input:CaptureFocus()
 			Input.Text = ";"
 			Input.CursorPosition = 2
 		end
+
 		return
 	end
 	-- Autocomplete
